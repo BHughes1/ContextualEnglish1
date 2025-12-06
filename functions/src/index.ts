@@ -17,27 +17,32 @@ const getAIClient = () => {
 
 // --- 1. Set User Org & Role ---
 export const setUserOrgAndRole = functions.https.onCall(async (data, context) => {
-  // 1. Debug Logging
-  console.log("setUserOrgAndRole called with data:", data);
-  console.log("Auth context:", context.auth);
+  // 1. Validate Input
+  const safeData = data || {};
+  const { targetUserEmail, orgId, role, isBootstrap } = safeData;
+
+  console.log(`[setUserOrgAndRole] Called for: ${targetUserEmail}, Org: ${orgId}, Role: ${role}, Bootstrap: ${isBootstrap}`);
 
   // 2. Auth Check
   if (!context.auth) {
+    console.error("[setUserOrgAndRole] Unauthenticated request");
     throw new functions.https.HttpsError('unauthenticated', 'User must be logged in.');
   }
 
   const callerClaims = context.auth.token;
-  const { targetUserEmail, orgId, role, isBootstrap } = data;
 
   // 3. Security Check
   // Allow if it is a bootstrap request (creating first org) OR if caller is orgAdmin
-  if (isBootstrap) {
-    console.log(`Bootstrap mode: Setting ${role} for ${targetUserEmail} in ${orgId}`);
+  if (isBootstrap === true) {
+    console.log(`[setUserOrgAndRole] Bootstrap mode enabled.`);
   } else {
+    // Strict checks for non-bootstrap calls
     if (callerClaims.role !== 'orgAdmin') { 
+        console.error(`[setUserOrgAndRole] Permission denied: Caller is not orgAdmin`);
         throw new functions.https.HttpsError('permission-denied', 'Only orgAdmin can set roles');
     }
     if (callerClaims.orgId !== orgId) {
+       console.error(`[setUserOrgAndRole] Permission denied: Org ID mismatch`);
        throw new functions.https.HttpsError('permission-denied', 'Cannot manage users of another org');
     }
   }
@@ -48,11 +53,14 @@ export const setUserOrgAndRole = functions.https.onCall(async (data, context) =>
 
   try {
     // 4. Perform Logic
+    console.log(`[setUserOrgAndRole] Fetching user by email: ${targetUserEmail}`);
     const userRecord = await admin.auth().getUserByEmail(targetUserEmail);
     
+    console.log(`[setUserOrgAndRole] Setting custom claims for UID: ${userRecord.uid}`);
     // Set custom claims (critical for security rules)
     await admin.auth().setCustomUserClaims(userRecord.uid, { orgId, role });
 
+    console.log(`[setUserOrgAndRole] Updating Firestore...`);
     // Sync to Firestore for UI display
     await db.doc(`organizations/${orgId}/orgUsers/${userRecord.uid}`).set({
       userId: userRecord.uid,
@@ -62,11 +70,11 @@ export const setUserOrgAndRole = functions.https.onCall(async (data, context) =>
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
 
-    console.log("Successfully set role.");
+    console.log("[setUserOrgAndRole] Success.");
     return { success: true, uid: userRecord.uid };
 
   } catch (error: any) {
-    console.error("Error in setUserOrgAndRole:", error);
+    console.error("[setUserOrgAndRole] Error:", error);
     // Return explicit error to client
     throw new functions.https.HttpsError('internal', error.message || 'Internal Server Error');
   }
@@ -76,10 +84,10 @@ export const setUserOrgAndRole = functions.https.onCall(async (data, context) =>
 export const generateTranslationForAssignment = functions.https.onCall(async (data, context) => {
   if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Not authenticated');
   
-  const { orgId, assignmentId, targetLanguage, targetCountry } = data;
+  const { orgId, assignmentId, targetLanguage, targetCountry } = data || {};
   const studentId = context.auth.uid;
 
-  console.log(`Generating translation for ${assignmentId} to ${targetLanguage}`);
+  console.log(`[Translation] Req for ${assignmentId} to ${targetLanguage}`);
 
   // Fetch Assignment
   const assignmentSnap = await db.doc(`organizations/${orgId}/assignments/${assignmentId}`).get();
@@ -128,10 +136,10 @@ export const generateTranslationForAssignment = functions.https.onCall(async (da
 export const generateExplanationForSelection = functions.https.onCall(async (data, context) => {
   if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Not authenticated');
   
-  const { orgId, assignmentId, sessionId, selectedText, panel, language, country, isRefresh } = data;
+  const { orgId, assignmentId, sessionId, selectedText, panel, language, country, isRefresh } = data || {};
   const studentId = context.auth.uid;
 
-  console.log(`Generating explanation for "${selectedText}"`);
+  console.log(`[Explanation] Req for "${selectedText}"`);
 
   try {
     const ai = getAIClient();

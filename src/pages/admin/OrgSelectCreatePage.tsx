@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { db, functions } from '../../firebase';
+import { db } from '../../firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
+import { callApi } from '../../services/api';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
@@ -24,7 +24,7 @@ export const OrgSelectCreatePage: React.FC = () => {
     try {
       console.log("Starting Organization creation...");
 
-      // 1. Create Org Doc
+      // 1. Create Org Doc directly in Firestore
       const orgRef = doc(db, 'organizations', slug);
       await setDoc(orgRef, {
         name: orgName,
@@ -35,17 +35,17 @@ export const OrgSelectCreatePage: React.FC = () => {
       });
       console.log("Firestore Org document created.");
 
-      // 2. Set Admin Role
-      console.log("Calling Cloud Function: setUserOrgAndRole...");
-      const setRoleFn = httpsCallable(functions, 'setUserOrgAndRole');
+      // 2. Call API to set Admin Role
+      console.log("Calling API: /api/setUserOrgAndRole...");
       
-      const result = await setRoleFn({ 
+      const result = await callApi('/api/setUserOrgAndRole', { 
         targetUserEmail: user.email, 
         orgId: slug, 
         role: 'orgAdmin',
-        isBootstrap: true // Special flag for demo
+        isBootstrap: true 
       });
-      console.log("Cloud Function success:", result.data);
+
+      console.log("API success:", result);
 
       // 3. Refresh Token to get new Claims (orgId, role)
       console.log("Refreshing user token...");
@@ -56,7 +56,7 @@ export const OrgSelectCreatePage: React.FC = () => {
       navigate('/dashboard');
     } catch (err: any) {
       console.error("Organization Creation Failed:", err);
-      setError(err.message || 'Failed to create organization. Check console for details.');
+      setError(err.message || 'Failed to create organization.');
     } finally {
       setLoading(false);
     }

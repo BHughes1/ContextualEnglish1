@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { db, functions } from '../../firebase';
+import { db } from '../../firebase';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
+import { callApi } from '../../services/api';
 import { Assignment, StudentSession } from '../../types';
 import { SideBySideReader } from '../../components/Student/SideBySideReader';
 import { ExplanationPanel } from '../../components/Student/ExplanationPanel';
@@ -51,13 +51,17 @@ export const StudentAssignmentViewPage: React.FC = () => {
   const handleCreateSession = async () => {
     if (!orgId || !assignmentId) return;
     setLoadingTranslation(true);
-    const generateFn = httpsCallable(functions, 'generateTranslationForAssignment');
     try {
-      await generateFn({ orgId, assignmentId, targetLanguage: targetLang, targetCountry });
+      await callApi('/api/generateTranslationForAssignment', { 
+        orgId, 
+        assignmentId, 
+        targetLanguage: targetLang, 
+        targetCountry 
+      });
       // onSnapshot will handle update
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      alert('Translation failed');
+      alert('Translation failed: ' + e.message);
     } finally {
       setLoadingTranslation(false);
     }

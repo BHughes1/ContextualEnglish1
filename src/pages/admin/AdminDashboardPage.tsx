@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { httpsCallable } from 'firebase/functions';
+import { callApi } from '../../services/api';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
 
@@ -15,8 +15,11 @@ export const AdminDashboardPage: React.FC = () => {
     if (!orgId) return;
 
     try {
-      const setRoleFn = httpsCallable(functions, 'setUserOrgAndRole');
-      await setRoleFn({ targetUserEmail: email, orgId, role });
+      await callApi('/api/setUserOrgAndRole', { 
+        targetUserEmail: email, 
+        orgId, 
+        role 
+      });
       setMessage(`User ${email} assigned as ${role}.`);
       setEmail('');
     } catch (err: any) {
@@ -51,4 +54,3 @@ export const AdminDashboardPage: React.FC = () => {
     </div>
   );
 };
-import { functions } from '../../firebase';

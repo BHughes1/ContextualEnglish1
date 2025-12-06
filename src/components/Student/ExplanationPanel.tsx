@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { httpsCallable } from 'firebase/functions';
-import { functions } from '../../firebase';
+import { callApi } from '../../services/api';
 import { Explanation } from '../../types';
 import { Button } from '../common/Button';
 
@@ -20,27 +19,29 @@ export const ExplanationPanel: React.FC<Props> = ({ orgId, assignmentId, session
 
   const fetchExplanation = async (isRefresh = false) => {
     setLoading(true);
-    const explainFn = httpsCallable(functions, 'generateExplanationForSelection');
     try {
-      const result = await explainFn({
-        orgId, assignmentId, sessionId, selectedText, panel, language, country, isRefresh
+      const result = await callApi('/api/generateExplanationForSelection', {
+        orgId, 
+        assignmentId, 
+        sessionId, 
+        selectedText, 
+        panel, 
+        language, 
+        country, 
+        isRefresh
       });
-      setExplanation(result.data as Explanation);
-    } catch (e) {
+      setExplanation(result as Explanation);
+    } catch (e: any) {
       console.error(e);
-      alert("Failed to explain");
+      alert("Failed to explain: " + e.message);
     } finally {
       setLoading(false);
     }
   };
 
-  // Auto-fetch on new selection
+  // Reset explanation when selection changes
   useEffect(() => {
     setExplanation(null);
-    if (selectedText) {
-       // Optional: Could require explicit click to explain. 
-       // For better UX, let's wait for click in this panel.
-    }
   }, [selectedText]);
 
   return (
