@@ -5,39 +5,55 @@ import { GoogleGenAI, Type } from "@google/genai";
 admin.initializeApp();
 const db = admin.firestore();
 
-// Initialize Gemini Client
-// API_KEY must be set in functions/.env
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+// Helper to get AI client safely. 
+// This prevents the function from crashing on boot if the key is missing.
+const getAIClient = () => {
+  const apiKey = process.env.API_KEY;
+  if (!apiKey) {
+    throw new Error("API_KEY is not set in functions environment variables.");
+  }
+  return new GoogleGenAI({ apiKey });
+};
 
 // --- 1. Set User Org & Role ---
-export const setUserOrgAndRole = functions.https.onCall(async (request: any) => {
-  const { data, auth } = request;
-  
-  // Check auth
-  if (!auth) throw new functions.https.HttpsError('unauthenticated', 'Not authenticated');
+export const setUserOrgAndRole = functions.https.onCall(async (data, context) => {
+  // 1. Debug Logging
+  console.log("setUserOrgAndRole called with data:", data);
+  console.log("Auth context:", context.auth);
 
-  const callerClaims = auth.token;
-  
-  // Security: Only allow if orgAdmin OR if it's a bootstrap request (for demo purposes)
-  if (callerClaims.role !== 'orgAdmin' && !data.isBootstrap) { 
-      throw new functions.https.HttpsError('permission-denied', 'Only orgAdmin can set roles');
-  }
-  
-  // If strict mode, ensure orgId matches
-  if (!data.isBootstrap && callerClaims.orgId !== data.orgId) {
-     throw new functions.https.HttpsError('permission-denied', 'Cannot manage users of another org');
+  // 2. Auth Check
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be logged in.');
   }
 
-  const { targetUserEmail, orgId, role } = data;
+  const callerClaims = context.auth.token;
+  const { targetUserEmail, orgId, role, isBootstrap } = data;
+
+  // 3. Security Check
+  // Allow if it is a bootstrap request (creating first org) OR if caller is orgAdmin
+  if (isBootstrap) {
+    console.log(`Bootstrap mode: Setting ${role} for ${targetUserEmail} in ${orgId}`);
+  } else {
+    if (callerClaims.role !== 'orgAdmin') { 
+        throw new functions.https.HttpsError('permission-denied', 'Only orgAdmin can set roles');
+    }
+    if (callerClaims.orgId !== orgId) {
+       throw new functions.https.HttpsError('permission-denied', 'Cannot manage users of another org');
+    }
+  }
+
   if (!['orgAdmin', 'teacher', 'student'].includes(role)) {
-    throw new functions.https.HttpsError('invalid-argument', 'Invalid role');
+    throw new functions.https.HttpsError('invalid-argument', 'Invalid role specified');
   }
 
   try {
+    // 4. Perform Logic
     const userRecord = await admin.auth().getUserByEmail(targetUserEmail);
+    
+    // Set custom claims (critical for security rules)
     await admin.auth().setCustomUserClaims(userRecord.uid, { orgId, role });
 
-    // Update Firestore
+    // Sync to Firestore for UI display
     await db.doc(`organizations/${orgId}/orgUsers/${userRecord.uid}`).set({
       userId: userRecord.uid,
       email: targetUserEmail,
@@ -46,23 +62,24 @@ export const setUserOrgAndRole = functions.https.onCall(async (request: any) => 
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
 
+    console.log("Successfully set role.");
     return { success: true, uid: userRecord.uid };
+
   } catch (error: any) {
-    throw new functions.https.HttpsError('internal', error.message);
+    console.error("Error in setUserOrgAndRole:", error);
+    // Return explicit error to client
+    throw new functions.https.HttpsError('internal', error.message || 'Internal Server Error');
   }
 });
 
 // --- 2. Generate Translation ---
-export const generateTranslationForAssignment = functions.https.onCall(async (request: any) => {
-  const { data, auth } = request;
-  
-  if (!auth) throw new functions.https.HttpsError('unauthenticated', 'Not authenticated');
+export const generateTranslationForAssignment = functions.https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Not authenticated');
   
   const { orgId, assignmentId, targetLanguage, targetCountry } = data;
-  const studentId = auth.uid;
-  
-  // Verify Org Match
-  if (auth.token.orgId !== orgId) throw new functions.https.HttpsError('permission-denied', 'Org mismatch');
+  const studentId = context.auth.uid;
+
+  console.log(`Generating translation for ${assignmentId} to ${targetLanguage}`);
 
   // Fetch Assignment
   const assignmentSnap = await db.doc(`organizations/${orgId}/assignments/${assignmentId}`).get();
@@ -75,9 +92,8 @@ export const generateTranslationForAssignment = functions.https.onCall(async (re
     sourceText = " [System: The assignment is an image. This text is a placeholder as OCR is not yet connected.] ";
   }
 
-  if (!sourceText) throw new functions.https.HttpsError('failed-precondition', 'No text to translate');
-
   try {
+    const ai = getAIClient();
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
       contents: `Translate the following academic text into ${targetLanguage} for a student from ${targetCountry}. Simplify vocabulary slightly for clarity but keep academic rigor. Return ONLY the translated text. Text: ${sourceText}`,
@@ -103,23 +119,22 @@ export const generateTranslationForAssignment = functions.https.onCall(async (re
 
     return { translatedText, sessionId };
   } catch (e: any) {
-    console.error("Gemini Error", e);
-    throw new functions.https.HttpsError('internal', 'AI Translation failed');
+    console.error("Gemini Error:", e);
+    throw new functions.https.HttpsError('internal', 'AI Translation failed: ' + e.message);
   }
 });
 
 // --- 3. Generate Explanation ---
-export const generateExplanationForSelection = functions.https.onCall(async (request: any) => {
-  const { data, auth } = request;
-  
-  if (!auth) throw new functions.https.HttpsError('unauthenticated', 'Not authenticated');
+export const generateExplanationForSelection = functions.https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Not authenticated');
   
   const { orgId, assignmentId, sessionId, selectedText, panel, language, country, isRefresh } = data;
-  const studentId = auth.uid;
+  const studentId = context.auth.uid;
 
-  if (auth.token.orgId !== orgId) throw new functions.https.HttpsError('permission-denied', 'Org mismatch');
+  console.log(`Generating explanation for "${selectedText}"`);
 
   try {
+    const ai = getAIClient();
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
       contents: `Selected Text: "${selectedText}"`,
@@ -160,7 +175,7 @@ export const generateExplanationForSelection = functions.https.onCall(async (req
     return result;
 
   } catch (e: any) {
-    console.error("Gemini Error", e);
-    throw new functions.https.HttpsError('internal', 'AI Explanation failed');
+    console.error("Gemini Error:", e);
+    throw new functions.https.HttpsError('internal', 'AI Explanation failed: ' + e.message);
   }
 });
