@@ -1,5 +1,6 @@
 import React, { createContext, useEffect, useState } from 'react';
-import { User, onAuthStateChanged, IdTokenResult } from 'firebase/auth';
+import { onAuthStateChanged } from 'firebase/auth';
+import type { User, IdTokenResult } from 'firebase/auth';
 import { auth } from '../firebase';
 import { UserRole } from '../types';
 
@@ -25,13 +26,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [orgId, setOrgId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const parseToken = async (u: User) => {
+  // Helper to extract claims from the user object
+  const updateClaims = async (u: User, forceRefresh: boolean = false) => {
     try {
-      const tokenResult: IdTokenResult = await u.getIdTokenResult(true);
-      setRole((tokenResult.claims.role as UserRole) || null);
-      setOrgId((tokenResult.claims.orgId as string) || null);
+      const tokenResult: IdTokenResult = await u.getIdTokenResult(forceRefresh);
+      const newRole = (tokenResult.claims.role as UserRole) || null;
+      const newOrgId = (tokenResult.claims.orgId as string) || null;
+      
+      setRole(newRole);
+      setOrgId(newOrgId);
+      
+      console.log(`[AuthContext] Claims updated. Role: ${newRole}, OrgId: ${newOrgId}`);
     } catch (e) {
-      console.error("Error parsing token", e);
+      console.error("[AuthContext] Error parsing token claims", e);
+      setRole(null);
+      setOrgId(null);
     }
   };
 
@@ -39,7 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (currUser) => {
       setUser(currUser);
       if (currUser) {
-        await parseToken(currUser);
+        await updateClaims(currUser, false);
       } else {
         setRole(null);
         setOrgId(null);
@@ -50,7 +59,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const refreshUser = async () => {
-    if (user) await parseToken(user);
+    if (auth.currentUser) {
+      console.log("[AuthContext] Forcing token refresh...");
+      await updateClaims(auth.currentUser, true);
+    }
   };
 
   return (

@@ -18,13 +18,16 @@ export const OrgSelectCreatePage: React.FC = () => {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    
     setLoading(true);
     setError('');
 
     try {
-      console.log("Starting Organization creation...");
+      console.log("Starting Organization creation flow...");
 
       // 1. Create Org Doc directly in Firestore
+      // Note: Rules must allow auth users to create orgs if they don't have one yet, 
+      // or we assume this is open registration.
       const orgRef = doc(db, 'organizations', slug);
       await setDoc(orgRef, {
         name: orgName,
@@ -37,27 +40,30 @@ export const OrgSelectCreatePage: React.FC = () => {
 
       // 2. Call API to set Admin Role
       console.log("Calling API: /api/setUserOrgAndRole...");
-      
-      const result = await callApi('/api/setUserOrgAndRole', { 
+      await callApi('/api/setUserOrgAndRole', { 
         targetUserEmail: user.email, 
         orgId: slug, 
         role: 'orgAdmin',
         isBootstrap: true 
       });
+      console.log("API returned success (200).");
 
-      console.log("API success:", result);
-
-      // 3. Refresh Token to get new Claims (orgId, role)
-      console.log("Refreshing user token...");
-      await user.getIdToken(true);
+      // 3. Force Refresh Token to get new Claims (orgId, role)
+      // This is critical so the UI knows the user is now an admin.
+      console.log("Refreshing user claims...");
       await refreshUser();
-      
-      console.log("Redirecting to dashboard...");
+      console.log("Claims refreshed.");
+
+      // 4. Navigate
+      console.log("Navigating to dashboard...");
       navigate('/dashboard');
+
     } catch (err: any) {
       console.error("Organization Creation Failed:", err);
       setError(err.message || 'Failed to create organization.');
+      // Do NOT navigate away if error
     } finally {
+      // Always stop spinner
       setLoading(false);
     }
   };
@@ -74,10 +80,23 @@ export const OrgSelectCreatePage: React.FC = () => {
       )}
 
       <form onSubmit={handleCreate}>
-        <Input label="Organization Name" value={orgName} onChange={e => setOrgName(e.target.value)} required />
-        <Input label="Slug (ID)" value={slug} onChange={e => setSlug(e.target.value.toLowerCase())} required placeholder="e.g. springfield-high" />
+        <Input 
+          label="Organization Name" 
+          value={orgName} 
+          onChange={e => setOrgName(e.target.value)} 
+          required 
+          disabled={loading}
+        />
+        <Input 
+          label="Slug (ID)" 
+          value={slug} 
+          onChange={e => setSlug(e.target.value.toLowerCase())} 
+          required 
+          placeholder="e.g. springfield-high" 
+          disabled={loading}
+        />
         <Button type="submit" disabled={loading} className="w-full">
-          {loading ? 'Creating...' : 'Create & Join as Admin'}
+          {loading ? 'Setting up Organization...' : 'Create & Join as Admin'}
         </Button>
       </form>
     </div>

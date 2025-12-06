@@ -18,7 +18,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // 1. Verify Caller
     const decodedToken = await authAdmin.verifyIdToken(token);
     const callerUid = decodedToken.uid;
-    const { targetUserEmail, orgId, role, isBootstrap } = req.body;
+    
+    // Parse body safely
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const { targetUserEmail, orgId, role, isBootstrap } = body;
+
+    console.log(`[setUserOrgAndRole] Req: ${targetUserEmail} -> ${role} in ${orgId} (Bootstrap: ${isBootstrap})`);
 
     if (!targetUserEmail || !orgId || !role) {
       return res.status(400).json({ error: 'Missing required fields' });
@@ -26,8 +31,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // 2. Authorization Check
     if (isBootstrap) {
-      console.log(`[setUserOrgAndRole] Bootstrap mode by ${callerUid} for ${orgId}`);
-      // In production, you might want stricter checks here (e.g. valid invite code)
+      console.log(`[setUserOrgAndRole] Bootstrap allowed for ${callerUid}`);
+      // In production, consider validating an invite code or limiting creation rate
     } else {
       const callerUser = await authAdmin.getUser(callerUid);
       const callerClaims = callerUser.customClaims || {};
