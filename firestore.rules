@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOrgMember(orgId) {
+      return isAuthenticated() && request.auth.token.orgId == orgId;
+    }
+    
+    function hasRole(role) {
+      return isAuthenticated() && request.auth.token.role == role;
+    }
+    
+    function isOrgAdmin(orgId) {
+      return isOrgMember(orgId) && hasRole('orgAdmin');
+    }
+    
+    function isTeacher(orgId) {
+      return isOrgMember(orgId) && hasRole('teacher');
+    }
+
+    match /organizations/{orgId} {
+      allow read: if isOrgMember(orgId);
+      allow write: if isOrgAdmin(orgId);
+      
+      match /orgUsers/{userId} {
+        allow read: if isOrgMember(orgId) && (isOrgAdmin(orgId) || isTeacher(orgId) || request.auth.uid == userId);
+        allow write: if isOrgAdmin(orgId);
+      }
+      
+      match /classes/{classId} {
+        allow read: if isOrgMember(orgId);
+        allow write: if isOrgAdmin(orgId) || isTeacher(orgId);
+      }
+      
+      match /assignments/{assignmentId} {
+        allow read: if isOrgMember(orgId);
+        allow create: if isTeacher(orgId) || isOrgAdmin(orgId);
+        allow update, delete: if (isTeacher(orgId) && resource.data.createdByUserId == request.auth.uid) || isOrgAdmin(orgId);
+        
+        match /studentSessions/{sessionId} {
+          allow read: if isOrgMember(orgId) && (isTeacher(orgId) || isOrgAdmin(orgId) || resource.data.studentId == request.auth.uid);
+          allow create: if isOrgMember(orgId) && request.resource.data.studentId == request.auth.uid;
+          allow update: if isOrgMember(orgId) && (resource.data.studentId == request.auth.uid || isTeacher(orgId) || isOrgAdmin(orgId));
+          
+          match /explanations/{explanationId} {
+             allow read: if isOrgMember(orgId) && (isTeacher(orgId) || isOrgAdmin(orgId) || resource.data.studentId == request.auth.uid);
+             allow write: if isOrgMember(orgId) && request.resource.data.studentId == request.auth.uid;
+          }
+        }
+      }
+    }
+  }
+}
