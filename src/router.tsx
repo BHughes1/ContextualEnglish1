@@ -14,18 +14,23 @@ import { StudentAssignmentsListPage } from './pages/student/StudentAssignmentsLi
 import { StudentAssignmentViewPage } from './pages/student/StudentAssignmentViewPage';
 import { useAuth } from './hooks/useAuth';
 
+// ProtectedRoute: Ensures user is logged in.
+// If roles are provided, checks against them.
 const ProtectedRoute: React.FC<{ children: React.ReactNode, allowedRoles?: string[] }> = ({ children, allowedRoles }) => {
   const { user, role, loading } = useAuth();
   
+  // 1. If Auth is still loading, show nothing (or spinner) to prevent premature redirects
   if (loading) {
     return <div className="flex h-screen items-center justify-center">Loading...</div>;
   }
   
+  // 2. Not logged in -> Login
   if (!user) {
     return <Navigate to="/auth/login" replace />;
   }
   
-  // If route has specific roles allowed, check them
+  // 3. Logged in but wrong role -> Dashboard (which then redirects appropriately)
+  // This prevents accessing unauthorized routes without looping
   if (allowedRoles && role && !allowedRoles.includes(role)) {
     return <Navigate to="/dashboard" replace />;
   }
@@ -33,20 +38,26 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode, allowedRoles?: strin
   return <>{children}</>;
 };
 
+// DashboardRedirect: Routing logic based on role/org status
 const DashboardRedirect: React.FC = () => {
-  const { role, orgId } = useAuth();
+  const { role, orgId, loading } = useAuth();
   
+  if (loading) return <div>Loading...</div>;
+
   // If user has no Org ID yet, send them to create/select one
+  // This is the specific guard that was part of the loop.
+  // By ensuring 'loading' is false and AuthContext is updated, we avoid bouncing.
   if (!orgId) {
     return <Navigate to="/org/select-or-create" replace />;
   }
 
+  // Role-based routing
   if (role === 'orgAdmin') return <Navigate to="/admin" replace />;
   if (role === 'teacher') return <Navigate to="/teacher" replace />;
   if (role === 'student') return <Navigate to="/student" replace />;
   
-  // Fallback
-  return <Navigate to="/org/select-or-create" replace />;
+  // Fallback if org exists but no role (edge case)
+  return <div className="p-10">Account pending role assignment. Please contact admin.</div>;
 };
 
 export const router = createBrowserRouter([
@@ -56,9 +67,18 @@ export const router = createBrowserRouter([
     children: [
       { path: 'auth/login', element: <LoginPage /> },
       { path: 'auth/register', element: <RegisterPage /> },
-      { path: 'org/select-or-create', element: <ProtectedRoute><OrgSelectCreatePage /></ProtectedRoute> },
       
-      { path: 'dashboard', element: <ProtectedRoute><DashboardRedirect /></ProtectedRoute> },
+      // Org Setup Route
+      { 
+        path: 'org/select-or-create', 
+        element: <ProtectedRoute><OrgSelectCreatePage /></ProtectedRoute> 
+      },
+      
+      // Main Dashboard Entry Point
+      { 
+        path: 'dashboard', 
+        element: <ProtectedRoute><DashboardRedirect /></ProtectedRoute> 
+      },
       
       // Admin
       { path: 'admin', element: <ProtectedRoute allowedRoles={['orgAdmin']}><AdminDashboardPage /></ProtectedRoute> },

@@ -27,6 +27,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
 
   // Helper to extract claims from the user object
+  // forceRefresh: true forces a network call to update the token
   const updateClaims = async (u: User, forceRefresh: boolean = false) => {
     try {
       const tokenResult: IdTokenResult = await u.getIdTokenResult(forceRefresh);
@@ -62,7 +63,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshClaims = async () => {
     if (auth.currentUser) {
       console.log("[AuthContext] Forcing token refresh to fetch new claims...");
-      // Force refresh (true) to get the latest custom claims from the backend
+      // Await strictly ensures next line of code in component only runs after claims are updated locally
       await updateClaims(auth.currentUser, true);
     }
   };

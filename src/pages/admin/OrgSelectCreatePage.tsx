@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { db } from '../../firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
@@ -8,61 +8,72 @@ import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
 
 export const OrgSelectCreatePage: React.FC = () => {
-  const { user, refreshClaims } = useAuth();
-  const [orgName, setOrgName] = useState('');
-  const [slug, setSlug] = useState('');
+  const { user, refreshClaims, orgId } = useAuth();
   const navigate = useNavigate();
   
+  const [orgName, setOrgName] = useState('');
+  const [slug, setSlug] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
 
+  // 1. Auto-redirect if OrgId is already present (e.g. after success or reload)
+  // This prevents the page from staying open if the user is already setup.
+  useEffect(() => {
+    if (orgId) {
+      console.log("[OrgCreate] OrgId detected, redirecting to dashboard...");
+      navigate('/dashboard', { replace: true });
+    }
+  }, [orgId, navigate]);
+
+  // 2. Explicit Submit Handler (NO auto-calls in useEffect)
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    
+    // Guard: Prevent double-submission or submission without user
+    if (isSaving || !user) return;
     
     setIsSaving(true);
     setError('');
 
     try {
-      console.log("Starting Organization creation flow...");
+      console.log("[OrgCreate] Starting submission...");
 
-      // 1. Create Org Doc directly in Firestore
-      const orgRef = doc(db, 'organizations', slug);
+      // A. Create Org Document in Firestore
+      // Note: We use the manual slug as ID. Ensure valid characters in real app.
+      const safeSlug = slug.toLowerCase().replace(/[^a-z0-9-]/g, '');
+      if (!safeSlug) throw new Error("Invalid Organization ID");
+
+      const orgRef = doc(db, 'organizations', safeSlug);
       await setDoc(orgRef, {
         name: orgName,
-        slug,
+        slug: safeSlug,
         createdAt: serverTimestamp(),
         defaultLanguage: 'es',
         defaultCountry: 'Mexico'
       });
-      console.log("Firestore Org document created.");
+      console.log("[OrgCreate] Firestore doc created.");
 
-      // 2. Call API to set Admin Role
-      // We use callApi which handles the Bearer token header automatically
-      console.log("Calling API: /api/setUserOrgAndRole...");
+      // B. Call API to set Admin Role
+      // This is the ONE explicit call. It will not run again unless user clicks again.
       await callApi('/api/setUserOrgAndRole', { 
         targetUserEmail: user.email, 
-        orgId: slug, 
+        orgId: safeSlug, 
         role: 'orgAdmin',
         isBootstrap: true 
       });
-      console.log("API returned success.");
+      console.log("[OrgCreate] API call successful.");
 
-      // 3. Force Refresh Token to get new Claims (orgId, role)
-      // This is critical: without this, the app thinks the user is still role=null
-      console.log("Refreshing user claims...");
+      // C. Refresh Claims to update AuthContext
+      // This updates the 'orgId' in context, which triggers the useEffect above to navigate.
       await refreshClaims();
-      console.log("Claims refreshed. Navigating...");
-
-      // 4. Navigate to dashboard
-      // The DashboardRedirect component will now see the new 'orgAdmin' role
+      
+      // Fallback navigation (in case useEffect is slow or race condition)
       navigate('/dashboard');
 
     } catch (err: any) {
-      console.error("Organization Creation Failed:", err);
+      console.error("[OrgCreate] Error:", err);
       setError(err.message || 'Failed to create organization.');
-    } finally {
-      // Always stop the spinner, even on error
+      // Only stop saving flag on error. On success, we navigate away, so we want to block interaction.
       setIsSaving(false);
     }
   };
@@ -78,6 +89,7 @@ export const OrgSelectCreatePage: React.FC = () => {
         </div>
       )}
 
+      {/* Form with explicit onSubmit. No onClick on the button needed. */}
       <form onSubmit={handleCreate}>
         <Input 
           label="Organization Name" 
@@ -85,15 +97,20 @@ export const OrgSelectCreatePage: React.FC = () => {
           onChange={e => setOrgName(e.target.value)} 
           required 
           disabled={isSaving}
+          placeholder="My School"
         />
         <Input 
           label="Slug (ID)" 
           value={slug} 
-          onChange={e => setSlug(e.target.value.toLowerCase())} 
+          onChange={e => setSlug(e.target.value)} 
           required 
           placeholder="e.g. springfield-high" 
           disabled={isSaving}
         />
+        <div className="text-xs text-gray-500 mb-4 -mt-2">
+          This will be your unique URL identifier. Lowercase letters and hyphens only.
+        </div>
+
         <Button type="submit" disabled={isSaving} className="w-full">
           {isSaving ? 'Setting up...' : 'Create & Join as Admin'}
         </Button>
