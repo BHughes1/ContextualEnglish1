@@ -9,7 +9,7 @@ interface AuthContextType {
   role: UserRole | null;
   orgId: string | null;
   loading: boolean;
-  refreshUser: () => Promise<void>;
+  refreshClaims: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType>({
@@ -17,7 +17,7 @@ export const AuthContext = createContext<AuthContextType>({
   role: null,
   orgId: null,
   loading: true,
-  refreshUser: async () => {},
+  refreshClaims: async () => {},
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -48,6 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (currUser) => {
       setUser(currUser);
       if (currUser) {
+        // Initial load: don't force refresh, just get cached or fresh token
         await updateClaims(currUser, false);
       } else {
         setRole(null);
@@ -58,15 +59,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, []);
 
-  const refreshUser = async () => {
+  const refreshClaims = async () => {
     if (auth.currentUser) {
-      console.log("[AuthContext] Forcing token refresh...");
+      console.log("[AuthContext] Forcing token refresh to fetch new claims...");
+      // Force refresh (true) to get the latest custom claims from the backend
       await updateClaims(auth.currentUser, true);
     }
   };
 
   return (
-    <AuthContext.Provider value={{ user, role, orgId, loading, refreshUser }}>
+    <AuthContext.Provider value={{ user, role, orgId, loading, refreshClaims }}>
       {!loading && children}
     </AuthContext.Provider>
   );

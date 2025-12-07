@@ -8,26 +8,25 @@ import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
 
 export const OrgSelectCreatePage: React.FC = () => {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshClaims } = useAuth();
   const [orgName, setOrgName] = useState('');
   const [slug, setSlug] = useState('');
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
+  
+  const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
     
-    setLoading(true);
+    setIsSaving(true);
     setError('');
 
     try {
       console.log("Starting Organization creation flow...");
 
       // 1. Create Org Doc directly in Firestore
-      // Note: Rules must allow auth users to create orgs if they don't have one yet, 
-      // or we assume this is open registration.
       const orgRef = doc(db, 'organizations', slug);
       await setDoc(orgRef, {
         name: orgName,
@@ -39,6 +38,7 @@ export const OrgSelectCreatePage: React.FC = () => {
       console.log("Firestore Org document created.");
 
       // 2. Call API to set Admin Role
+      // We use callApi which handles the Bearer token header automatically
       console.log("Calling API: /api/setUserOrgAndRole...");
       await callApi('/api/setUserOrgAndRole', { 
         targetUserEmail: user.email, 
@@ -46,25 +46,24 @@ export const OrgSelectCreatePage: React.FC = () => {
         role: 'orgAdmin',
         isBootstrap: true 
       });
-      console.log("API returned success (200).");
+      console.log("API returned success.");
 
       // 3. Force Refresh Token to get new Claims (orgId, role)
-      // This is critical so the UI knows the user is now an admin.
+      // This is critical: without this, the app thinks the user is still role=null
       console.log("Refreshing user claims...");
-      await refreshUser();
-      console.log("Claims refreshed.");
+      await refreshClaims();
+      console.log("Claims refreshed. Navigating...");
 
-      // 4. Navigate
-      console.log("Navigating to dashboard...");
+      // 4. Navigate to dashboard
+      // The DashboardRedirect component will now see the new 'orgAdmin' role
       navigate('/dashboard');
 
     } catch (err: any) {
       console.error("Organization Creation Failed:", err);
       setError(err.message || 'Failed to create organization.');
-      // Do NOT navigate away if error
     } finally {
-      // Always stop spinner
-      setLoading(false);
+      // Always stop the spinner, even on error
+      setIsSaving(false);
     }
   };
 
@@ -85,7 +84,7 @@ export const OrgSelectCreatePage: React.FC = () => {
           value={orgName} 
           onChange={e => setOrgName(e.target.value)} 
           required 
-          disabled={loading}
+          disabled={isSaving}
         />
         <Input 
           label="Slug (ID)" 
@@ -93,10 +92,10 @@ export const OrgSelectCreatePage: React.FC = () => {
           onChange={e => setSlug(e.target.value.toLowerCase())} 
           required 
           placeholder="e.g. springfield-high" 
-          disabled={loading}
+          disabled={isSaving}
         />
-        <Button type="submit" disabled={loading} className="w-full">
-          {loading ? 'Setting up Organization...' : 'Create & Join as Admin'}
+        <Button type="submit" disabled={isSaving} className="w-full">
+          {isSaving ? 'Setting up...' : 'Create & Join as Admin'}
         </Button>
       </form>
     </div>

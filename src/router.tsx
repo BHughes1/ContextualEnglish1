@@ -16,17 +16,36 @@ import { useAuth } from './hooks/useAuth';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode, allowedRoles?: string[] }> = ({ children, allowedRoles }) => {
   const { user, role, loading } = useAuth();
-  if (loading) return <div>Loading...</div>;
-  if (!user) return <Navigate to="/auth/login" replace />;
-  if (allowedRoles && role && !allowedRoles.includes(role)) return <Navigate to="/dashboard" replace />;
+  
+  if (loading) {
+    return <div className="flex h-screen items-center justify-center">Loading...</div>;
+  }
+  
+  if (!user) {
+    return <Navigate to="/auth/login" replace />;
+  }
+  
+  // If route has specific roles allowed, check them
+  if (allowedRoles && role && !allowedRoles.includes(role)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  
   return <>{children}</>;
 };
 
 const DashboardRedirect: React.FC = () => {
-  const { role } = useAuth();
+  const { role, orgId } = useAuth();
+  
+  // If user has no Org ID yet, send them to create/select one
+  if (!orgId) {
+    return <Navigate to="/org/select-or-create" replace />;
+  }
+
   if (role === 'orgAdmin') return <Navigate to="/admin" replace />;
   if (role === 'teacher') return <Navigate to="/teacher" replace />;
   if (role === 'student') return <Navigate to="/student" replace />;
+  
+  // Fallback
   return <Navigate to="/org/select-or-create" replace />;
 };
 
