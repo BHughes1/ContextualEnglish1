@@ -6,6 +6,7 @@ import { callApi } from '../../services/api';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
+import { auth } from '../../firebase';
 
 export const OrgSelectCreatePage: React.FC = () => {
   const { user, refreshClaims, orgId } = useAuth();
@@ -28,7 +29,7 @@ export const OrgSelectCreatePage: React.FC = () => {
   // 2. Explicit Submit Handler (NO auto-calls in useEffect)
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     // Guard: Prevent double-submission or submission without user
     if (isSaving || !user) return;
     
@@ -55,18 +56,35 @@ export const OrgSelectCreatePage: React.FC = () => {
 
       // B. Call API to set Admin Role
       // This is the ONE explicit call. It will not run again unless user clicks again.
-      await callApi('/api/setUserOrgAndRole', { 
-        targetUserEmail: user.email, 
-        orgId: safeSlug, 
+      await callApi('/api/setUserOrgAndRole', {
+        targetUserEmail: user.email,
+        orgId: safeSlug,
         role: 'orgAdmin',
-        isBootstrap: true 
+        isBootstrap: true
       });
       console.log("[OrgCreate] API call successful.");
 
-      // C. Refresh Claims to update AuthContext
-      // This updates the 'orgId' in context, which triggers the useEffect above to navigate.
-      await refreshClaims();
-      
+      // C. Refresh Claims to update AuthContext (with a few retries while the custom claim propagates)
+      const waitForOrgIdClaim = async () => {
+        const maxAttempts = 5;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          await refreshClaims();
+          const tokenResult = await auth.currentUser?.getIdTokenResult();
+          const claimOrgId = tokenResult?.claims.orgId as string | undefined;
+
+          if (claimOrgId === safeSlug) {
+            return claimOrgId;
+          }
+
+          // Small delay between attempts to let Firebase propagate custom claims
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+
+        throw new Error('Organization setup is taking longer than expected. Please try again.');
+      };
+
+      await waitForOrgIdClaim();
+
       // Fallback navigation (in case useEffect is slow or race condition)
       navigate('/dashboard');
 
